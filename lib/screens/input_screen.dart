@@ -1,0 +1,231 @@
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/meter_reading.dart';
+import 'chart_screen.dart';
+
+class InputScreen extends StatefulWidget {
+  final List<MeterReading> readings;
+  final Function(MeterReading) onAddReading;
+  final Function(String jsonContent) onImportJson;
+
+  const InputScreen({
+    super.key,
+    required this.readings,
+    required this.onAddReading,
+    required this.onImportJson,
+  });
+
+  @override
+  State<InputScreen> createState() => _InputScreenState();
+}
+
+class _InputScreenState extends State<InputScreen> {
+  DateTime _selectedDate = DateTime.now();
+  final _waterController = TextEditingController();
+  final _gasController = TextEditingController();
+  final _electricityController = TextEditingController();
+
+  @override
+  void dispose() {
+    _waterController.dispose();
+    _gasController.dispose();
+    _electricityController.dispose();
+    super.dispose();
+  }
+
+  double? _parseOptionalDouble(String text) {
+    final trimmed = text.trim().replaceAll(',', '.');
+    if (trimmed.isEmpty) return null;
+    return double.tryParse(trimmed);
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDate = picked;
+      });
+    }
+  }
+
+  void _saveReading() {
+    final water = _parseOptionalDouble(_waterController.text);
+    final gas = _parseOptionalDouble(_gasController.text);
+    final electricity = _parseOptionalDouble(_electricityController.text);
+
+    if ((_waterController.text.trim().isNotEmpty && water == null) ||
+        (_gasController.text.trim().isNotEmpty && gas == null) ||
+        (_electricityController.text.trim().isNotEmpty && electricity == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Введите корректные числовые значения')),
+      );
+      return;
+    }
+
+    final reading = MeterReading(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      date: _selectedDate,
+      water: water,
+      gas: gas,
+      electricity: electricity,
+    );
+
+    widget.onAddReading(reading);
+
+    _waterController.clear();
+    _gasController.clear();
+    _electricityController.clear();
+    FocusScope.of(context).unfocus();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Показания сохранены')),
+    );
+  }
+
+  Future<void> _importFromJson() async {
+    try {
+      final XFile? file = await openFile();
+      if (file != null) {
+        final content = await file.readAsString();
+        widget.onImportJson(content);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка выбора файла: $e')),
+      );
+    }
+  }
+
+  void _openChart() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ChartScreen(readings: widget.readings),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateFormatted = DateFormat('dd.MM.yyyy').format(_selectedDate);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Поле даты
+          InkWell(
+            onTap: _pickDate,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'Дата',
+                prefixIcon: const Icon(Icons.calendar_today),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                dateFormatted,
+                style: const TextStyle(fontSize: 16),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Вода
+          TextField(
+            controller: _waterController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Вода (необязательно)',
+              prefixIcon: const Icon(Icons.water_drop, color: Colors.lightBlue),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Газ
+          TextField(
+            controller: _gasController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Газ (необязательно)',
+              prefixIcon: const Icon(Icons.local_fire_department, color: Colors.grey),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Электричество
+          TextField(
+            controller: _electricityController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Электричество (необязательно)',
+              prefixIcon: Icon(Icons.bolt, color: Colors.yellow.shade700),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Кнопка сохранения
+          ElevatedButton.icon(
+            onPressed: _saveReading,
+            icon: const Icon(Icons.save),
+            label: const Text('Сохранить показания'),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
+          // Кнопка 1: Показать график
+          OutlinedButton.icon(
+            onPressed: _openChart,
+            icon: const Icon(Icons.show_chart),
+            label: const Text('Показать график'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Кнопка 2: Импорт JSON
+          OutlinedButton.icon(
+            onPressed: _importFromJson,
+            icon: const Icon(Icons.file_upload),
+            label: const Text('Импортировать JSON с телефона'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
