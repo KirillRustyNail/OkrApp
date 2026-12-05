@@ -1,7 +1,9 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../models/meter_reading.dart';
+import '../theme/obsidian_theme.dart';
+import '../theme/theme_controller.dart';
 
 class ChartScreen extends StatefulWidget {
   final List<MeterReading> readings;
@@ -189,12 +191,12 @@ class _ChartScreenState extends State<ChartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = ObsidianPalette.of(context);
     final hasSpots = _waterSpots.isNotEmpty ||
         _gasSpots.isNotEmpty ||
         _electricitySpots.isNotEmpty;
 
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text('График показаний'),
         actions: [
@@ -204,24 +206,25 @@ class _ChartScreenState extends State<ChartScreen> {
               icon: const Icon(Icons.zoom_out_map),
               tooltip: 'Сбросить масштаб',
             ),
+          const ThemeToggle(),
         ],
       ),
       body: !hasSpots
-          ? const Center(
+          ? Center(
               child: Text(
                 'Нет данных для построения графика',
-                style: TextStyle(fontSize: 16, color: Colors.grey),
+                style: TextStyle(fontSize: 16, color: palette.muted),
               ),
             )
           : Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  _buildLegend(),
+                  _buildLegend(palette),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Двигайте пальцем или используйте щипок для масштаба',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: palette.muted),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -238,7 +241,7 @@ class _ChartScreenState extends State<ChartScreen> {
                           onScaleStart: _onScaleStart,
                           onScaleUpdate: (details) =>
                               _onScaleUpdate(details, plotWidth, plotHeight),
-                          child: _buildChart(),
+                          child: _buildChart(palette),
                         );
                       },
                     ),
@@ -249,13 +252,13 @@ class _ChartScreenState extends State<ChartScreen> {
     );
   }
 
-  Widget _buildLegend() {
+  Widget _buildLegend(ObsidianPalette palette) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _legendItem('Вода', Colors.lightBlue),
-        _legendItem('Газ', Colors.grey),
-        _legendItem('Электричество', Colors.yellow.shade700),
+        _legendItem('Вода', palette.water),
+        _legendItem('Газ', palette.gas),
+        _legendItem('Электричество', palette.electricity),
       ],
     );
   }
@@ -277,7 +280,7 @@ class _ChartScreenState extends State<ChartScreen> {
     );
   }
 
-  Widget _buildChart() {
+  Widget _buildChart(ObsidianPalette palette) {
     final spanX = _maxX - _minX;
     final xInterval = (spanX / 4).ceilToDouble().clamp(1.0, double.infinity);
 
@@ -289,10 +292,16 @@ class _ChartScreenState extends State<ChartScreen> {
         maxY: _maxY,
         clipData: const FlClipData.all(),
         lineTouchData: const LineTouchData(enabled: false),
-        gridData: const FlGridData(show: true),
+        gridData: FlGridData(
+          show: true,
+          getDrawingHorizontalLine: (value) =>
+              FlLine(color: palette.border, strokeWidth: 1),
+          getDrawingVerticalLine: (value) =>
+              FlLine(color: palette.border, strokeWidth: 1),
+        ),
         borderData: FlBorderData(
           show: true,
-          border: Border.all(color: Colors.grey.shade300),
+          border: Border.all(color: palette.border),
         ),
         titlesData: FlTitlesData(
           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -314,7 +323,7 @@ class _ChartScreenState extends State<ChartScreen> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     DateFormat('dd.MM').format(date),
-                    style: const TextStyle(fontSize: 10),
+                    style: TextStyle(fontSize: 10, color: palette.muted),
                   ),
                 );
               },
@@ -326,7 +335,7 @@ class _ChartScreenState extends State<ChartScreen> {
             LineChartBarData(
               spots: _waterSpots,
               isCurved: false,
-              color: Colors.lightBlue,
+              color: palette.water,
               barWidth: 3,
               dotData: const FlDotData(show: true),
             ),
@@ -334,7 +343,7 @@ class _ChartScreenState extends State<ChartScreen> {
             LineChartBarData(
               spots: _gasSpots,
               isCurved: false,
-              color: Colors.grey,
+              color: palette.gas,
               barWidth: 3,
               dotData: const FlDotData(show: true),
             ),
@@ -342,7 +351,7 @@ class _ChartScreenState extends State<ChartScreen> {
             LineChartBarData(
               spots: _electricitySpots,
               isCurved: false,
-              color: Colors.yellow.shade700,
+              color: palette.electricity,
               barWidth: 3,
               dotData: const FlDotData(show: true),
             ),

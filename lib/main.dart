@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'screens/home_screen.dart';
+import 'theme/obsidian_theme.dart';
+import 'theme/theme_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -10,30 +12,39 @@ void main() async {
   runApp(const MeterApp());
 }
 
-class MeterApp extends StatelessWidget {
+class MeterApp extends StatefulWidget {
   const MeterApp({super.key});
 
   @override
+  State<MeterApp> createState() => _MeterAppState();
+}
+
+class _MeterAppState extends State<MeterApp> {
+  final ThemeController _themeController = ThemeController();
+
+  @override
+  void dispose() {
+    _themeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Учёт счётчиков',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        scaffoldBackgroundColor: Colors.white,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue,
-          surface: Colors.white,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          elevation: 0,
-          scrolledUnderElevation: 1,
-        ),
+    return ThemeScope(
+      controller: _themeController,
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: _themeController,
+        builder: (context, mode, _) {
+          return MaterialApp(
+            title: 'Учёт счётчиков',
+            debugShowCheckedModeBanner: false,
+            theme: ObsidianTheme.data(ObsidianPalette.light),
+            darkTheme: ObsidianTheme.data(ObsidianPalette.dark),
+            themeMode: mode,
+            home: const HomeScreen(),
+          );
+        },
       ),
-      home: const HomeScreen(),
     );
   }
 }

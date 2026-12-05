@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../models/meter_reading.dart';
+import '../theme/obsidian_theme.dart';
 
 class HistoryScreen extends StatelessWidget {
   final List<MeterReading> readings;
@@ -32,7 +33,6 @@ class HistoryScreen extends StatelessWidget {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: Colors.white,
               title: const Text('Редактировать запись'),
               content: SingleChildScrollView(
                 child: Column(
@@ -104,11 +104,13 @@ class HistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = ObsidianPalette.of(context);
+
     if (readings.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'Записей пока нет',
-          style: TextStyle(fontSize: 16, color: Colors.grey),
+          style: TextStyle(fontSize: 16, color: palette.muted),
         ),
       );
     }
@@ -116,18 +118,12 @@ class HistoryScreen extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.all(16),
       itemCount: readings.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         final item = readings[index];
         final dateStr = DateFormat('dd.MM.yyyy').format(item.date);
 
         return Card(
-          color: Colors.white,
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Colors.grey.shade200),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
@@ -138,7 +134,8 @@ class HistoryScreen extends StatelessWidget {
                     children: [
                       Text(
                         dateStr,
-                        style: const TextStyle(
+                        style: TextStyle(
+                          color: palette.text,
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
                         ),
@@ -151,12 +148,12 @@ class HistoryScreen extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.edit, color: Colors.blue),
+                  icon: Icon(Icons.edit, color: palette.accent),
                   onPressed: () => _showEditDialog(context, item),
                   tooltip: 'Редактировать',
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete, color: Colors.red),
+                  icon: Icon(Icons.delete, color: palette.muted),
                   onPressed: () => onDeleteReading(item.id),
                   tooltip: 'Удалить',
                 ),

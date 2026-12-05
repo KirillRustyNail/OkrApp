@@ -1,7 +1,8 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../models/meter_reading.dart';
+import '../theme/obsidian_theme.dart';
 import 'chart_screen.dart';
 
 class InputScreen extends StatefulWidget {
@@ -113,6 +114,7 @@ class _InputScreenState extends State<InputScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = ObsidianPalette.of(context);
     final dateFormatted = DateFormat('dd.MM.yyyy').format(_selectedDate);
 
     return SingleChildScrollView(
@@ -146,7 +148,7 @@ class _InputScreenState extends State<InputScreen> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Вода (необязательно)',
-              prefixIcon: const Icon(Icons.water_drop, color: Colors.lightBlue),
+              prefixIcon: Icon(Icons.water_drop, color: palette.water),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -160,7 +162,7 @@ class _InputScreenState extends State<InputScreen> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Газ (необязательно)',
-              prefixIcon: const Icon(Icons.local_fire_department, color: Colors.grey),
+              prefixIcon: Icon(Icons.local_fire_department, color: palette.gas),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -174,7 +176,7 @@ class _InputScreenState extends State<InputScreen> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Электричество (необязательно)',
-              prefixIcon: Icon(Icons.bolt, color: Colors.yellow.shade700),
+              prefixIcon: Icon(Icons.bolt, color: palette.electricity),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),

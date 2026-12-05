@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/meter_reading.dart';
 import '../services/storage_service.dart';
+import '../theme/theme_controller.dart';
 import 'input_screen.dart';
 import 'history_screen.dart';
 
@@ -92,13 +93,12 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
         title: Text(_currentIndex == 0 ? 'Учёт показаний' : 'Все показания'),
+        actions: const [ThemeToggle()],
       ),
       body: pages[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(
-        backgroundColor: Colors.white,
         currentIndex: _currentIndex,
         onTap: (index) => setState(() => _currentIndex = index),
         items: const [
