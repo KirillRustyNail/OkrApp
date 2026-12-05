@@ -1,19 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../models/meter_reading.dart';
+import '../models/meter_type.dart';
 import '../theme/obsidian_theme.dart';
 
 class HistoryScreen extends StatelessWidget {
   final List<MeterReading> readings;
+  final Set<MeterType> enabledMeters;
   final Function(MeterReading) onUpdateReading;
   final Function(String id) onDeleteReading;
 
   const HistoryScreen({
     super.key,
     required this.readings,
+    required this.enabledMeters,
     required this.onUpdateReading,
     required this.onDeleteReading,
   });
+
+  double? _valueFor(MeterReading reading, MeterType meter) => switch (meter) {
+        MeterType.water => reading.water,
+        MeterType.gas => reading.gas,
+        MeterType.electricity => reading.electricity,
+      };
 
   void _showEditDialog(BuildContext context, MeterReading reading) {
     DateTime editDate = reading.date;
@@ -54,24 +63,31 @@ class HistoryScreen extends StatelessWidget {
                         }
                       },
                     ),
-                    TextField(
-                      controller: waterCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Вода'),
-                    ),
-                    TextField(
-                      controller: gasCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Газ'),
-                    ),
-                    TextField(
-                      controller: elecCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Электричество'),
-                    ),
+                    if (enabledMeters.contains(MeterType.water))
+                      TextField(
+                        controller: waterCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(labelText: 'Вода'),
+                      ),
+                    if (enabledMeters.contains(MeterType.gas))
+                      TextField(
+                        controller: gasCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(labelText: 'Газ'),
+                      ),
+                    if (enabledMeters.contains(MeterType.electricity))
+                      TextField(
+                        controller: elecCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration:
+                            const InputDecoration(labelText: 'Электричество'),
+                      ),
                   ],
                 ),
               ),
@@ -82,12 +98,23 @@ class HistoryScreen extends StatelessWidget {
                 ),
                 ElevatedButton(
                   onPressed: () {
+                    // For disabled meters keep the previously stored values,
+                    // so hiding a meter never destroys existing data.
                     final updated = MeterReading(
                       id: reading.id,
                       date: editDate,
-                      water: parse(waterCtrl.text),
-                      gas: parse(gasCtrl.text),
-                      electricity: parse(elecCtrl.text),
+                      water: enabledMeters.contains(MeterType.water)
+                          ? parse(waterCtrl.text)
+                          : reading.water,
+                      gas: enabledMeters.contains(MeterType.gas)
+                          ? parse(gasCtrl.text)
+                          : reading.gas,
+                      electricity: enabledMeters.contains(MeterType.electricity)
+                          ? parse(elecCtrl.text)
+                          : reading.electricity,
+                      // Editing a record makes it user-owned, even if it was
+                      // generated as demo data.
+                      isDemo: false,
                     );
                     onUpdateReading(updated);
                     Navigator.pop(ctx);
@@ -122,6 +149,9 @@ class HistoryScreen extends StatelessWidget {
       itemBuilder: (context, index) {
         final item = readings[index];
         final dateStr = DateFormat('dd.MM.yyyy').format(item.date);
+        final visibleTypes = MeterType.values
+            .where((meter) => enabledMeters.contains(meter))
+            .toList();
 
         return Card(
           child: Padding(
@@ -141,9 +171,17 @@ class HistoryScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text('Вода: ${item.water?.toString() ?? "—"}'),
-                      Text('Газ: ${item.gas?.toString() ?? "—"}'),
-                      Text('Электричество: ${item.electricity?.toString() ?? "—"}'),
+                      if (visibleTypes.isEmpty)
+                        Text(
+                          'Нет включённых счётчиков',
+                          style: TextStyle(color: palette.muted),
+                        )
+                      else
+                        for (final meter in visibleTypes)
+                          Text(
+                            '${meter.label}: '
+                            '${_valueFor(item, meter)?.toString() ?? "—"}',
+                          ),
                     ],
                   ),
                 ),

@@ -42,6 +42,7 @@ class StorageService {
           MeterReading.fromJson(
             item,
             fallbackId: '${DateTime.now().microsecondsSinceEpoch}_$i',
+            forceNotDemo: true,
           ),
         );
       }

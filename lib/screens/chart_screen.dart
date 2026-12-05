@@ -1,14 +1,23 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+
 import '../models/meter_reading.dart';
+import '../models/meter_type.dart';
 import '../theme/obsidian_theme.dart';
 import '../theme/theme_controller.dart';
 
 class ChartScreen extends StatefulWidget {
   final List<MeterReading> readings;
+  final Set<MeterType> enabledMeters;
 
-  const ChartScreen({super.key, required this.readings});
+  const ChartScreen({
+    super.key,
+    required this.readings,
+    required this.enabledMeters,
+  });
 
   @override
   State<ChartScreen> createState() => _ChartScreenState();
@@ -16,9 +25,10 @@ class ChartScreen extends StatefulWidget {
 
 class _ChartScreenState extends State<ChartScreen> {
   late DateTime _firstDate;
-  final List<FlSpot> _waterSpots = [];
-  final List<FlSpot> _gasSpots = [];
-  final List<FlSpot> _electricitySpots = [];
+  final Map<MeterType, List<FlSpot>> _rawSpots = {};
+  final Map<MeterType, double> _firstValues = {};
+  late Set<MeterType> _visibleMeters;
+  bool _normalized = false;
 
   double _dataMinX = 0;
   double _dataMaxX = 1;
@@ -38,17 +48,35 @@ class _ChartScreenState extends State<ChartScreen> {
   double _startMaxY = 10;
   Offset _startFocalLocal = Offset.zero;
 
-  static const double _leftReservedSize = 48;
+  static const double _leftReservedSize = 52;
   static const double _bottomReservedSize = 32;
 
   @override
   void initState() {
     super.initState();
+    _visibleMeters = Set<MeterType>.from(widget.enabledMeters);
     _prepareData();
   }
 
+  double? _valueFor(MeterReading reading, MeterType meter) => switch (meter) {
+        MeterType.water => reading.water,
+        MeterType.gas => reading.gas,
+        MeterType.electricity => reading.electricity,
+      };
+
   void _prepareData() {
-    if (widget.readings.isEmpty) return;
+    _rawSpots.clear();
+    _firstValues.clear();
+
+    if (widget.readings.isEmpty) {
+      _firstDate = DateTime.now();
+      _dataMinX = 0;
+      _dataMaxX = 1;
+      _dataMinY = 0;
+      _dataMaxY = 10;
+      _resetViewToData();
+      return;
+    }
 
     final sorted = List<MeterReading>.from(widget.readings)
       ..sort((a, b) => a.date.compareTo(b.date));
@@ -59,23 +87,16 @@ class _ChartScreenState extends State<ChartScreen> {
       sorted.first.date.day,
     );
 
-    final List<double> allY = [];
-
-    for (final r in sorted) {
-      final currentDay = DateTime(r.date.year, r.date.month, r.date.day);
+    for (final reading in sorted) {
+      final currentDay =
+          DateTime(reading.date.year, reading.date.month, reading.date.day);
       final x = currentDay.difference(_firstDate).inDays.toDouble();
 
-      if (r.water != null) {
-        _waterSpots.add(FlSpot(x, r.water!));
-        allY.add(r.water!);
-      }
-      if (r.gas != null) {
-        _gasSpots.add(FlSpot(x, r.gas!));
-        allY.add(r.gas!);
-      }
-      if (r.electricity != null) {
-        _electricitySpots.add(FlSpot(x, r.electricity!));
-        allY.add(r.electricity!);
+      for (final meter in widget.enabledMeters) {
+        final value = _valueFor(reading, meter);
+        if (value == null) continue;
+        _rawSpots.putIfAbsent(meter, () => []).add(FlSpot(x, value));
+        _firstValues.putIfAbsent(meter, () => value);
       }
     }
 
@@ -94,33 +115,95 @@ class _ChartScreenState extends State<ChartScreen> {
       _dataMaxX = maxX;
     }
 
-    if (allY.isEmpty) {
-      _dataMinY = 0;
-      _dataMaxY = 100;
-    } else {
-      double minY = allY.reduce((a, b) => a < b ? a : b);
-      double maxY = allY.reduce((a, b) => a > b ? a : b);
+    _recomputeYBounds();
+    _resetViewToData();
+  }
 
-      if (minY == maxY) {
-        _dataMinY = (minY - 10).clamp(0, double.infinity);
-        _dataMaxY = maxY + 10;
-      } else {
-        final padding = (maxY - minY) * 0.1;
-        _dataMinY = (minY - padding).clamp(0, double.infinity);
-        _dataMaxY = maxY + padding;
+  List<FlSpot> _spotsFor(MeterType meter) {
+    final raw = _rawSpots[meter] ?? const <FlSpot>[];
+    if (!_normalized) return raw;
+
+    final base = _firstValues[meter];
+    if (base == null || base == 0) return raw;
+
+    return raw
+        .map((spot) => FlSpot(spot.x, (spot.y / base - 1) * 100))
+        .toList();
+  }
+
+  double _rawValueFromSpot(MeterType meter, FlSpot spot) {
+    if (!_normalized) return spot.y;
+    final base = _firstValues[meter];
+    if (base == null) return spot.y;
+    return base * (1 + spot.y / 100);
+  }
+
+  Iterable<MeterType> get _chartMeters => MeterType.values.where(
+        (meter) =>
+            _visibleMeters.contains(meter) &&
+            (_rawSpots[meter]?.isNotEmpty ?? false),
+      );
+
+  void _recomputeYBounds() {
+    final allY = <double>[];
+    for (final meter in _visibleMeters) {
+      for (final spot in _spotsFor(meter)) {
+        allY.add(spot.y);
       }
     }
 
-    _resetZoom();
+    if (allY.isEmpty) {
+      _dataMinY = 0;
+      _dataMaxY = 10;
+      return;
+    }
+
+    final minY = allY.reduce(math.min);
+    final maxY = allY.reduce(math.max);
+    final span = maxY - minY;
+    final padding = span == 0
+        ? (maxY.abs() * 0.05).clamp(1.0, double.infinity)
+        : span * 0.1;
+
+    var lower = minY - padding;
+    if (!_normalized) {
+      lower = lower.clamp(0, double.infinity);
+    }
+
+    _dataMinY = lower;
+    _dataMaxY = maxY + padding;
+  }
+
+  void _resetViewToData() {
+    _minX = _dataMinX;
+    _maxX = _dataMaxX;
+    _minY = _dataMinY;
+    _maxY = _dataMaxY;
+  }
+
+  void _refreshBounds() {
+    setState(() {
+      _recomputeYBounds();
+      _resetViewToData();
+    });
+  }
+
+  void _toggleMeter(MeterType meter, bool visible) {
+    if (visible) {
+      _visibleMeters.add(meter);
+    } else {
+      _visibleMeters.remove(meter);
+    }
+    _refreshBounds();
+  }
+
+  void _setNormalized(bool value) {
+    _normalized = value;
+    _refreshBounds();
   }
 
   void _resetZoom() {
-    setState(() {
-      _minX = _dataMinX;
-      _maxX = _dataMaxX;
-      _minY = _dataMinY;
-      _maxY = _dataMaxY;
-    });
+    setState(_resetViewToData);
   }
 
   void _onScaleStart(ScaleStartDetails details) {
@@ -139,21 +222,26 @@ class _ChartScreenState extends State<ChartScreen> {
     final startSpanX = _startMaxX - _startMinX;
     final startSpanY = _startMaxY - _startMinY;
 
-    final maxAllowedSpanX = ((_dataMaxX - _dataMinX) * 3).clamp(4.0, double.infinity);
-    final maxAllowedSpanY = ((_dataMaxY - _dataMinY) * 3).clamp(20.0, double.infinity);
+    final maxAllowedSpanX =
+        ((_dataMaxX - _dataMinX) * 3).clamp(4.0, double.infinity);
+    final maxAllowedSpanY =
+        ((_dataMaxY - _dataMinY) * 3).clamp(20.0, double.infinity);
     const minAllowedSpanX = 1.0; // минимум 1 день по горизонтали
-    final minAllowedSpanY = ((_dataMaxY - _dataMinY) * 0.05).clamp(1.0, double.infinity);
+    final minAllowedSpanY =
+        ((_dataMaxY - _dataMinY) * 0.05).clamp(1.0, double.infinity);
 
-    final newSpanX = (startSpanX / details.scale).clamp(minAllowedSpanX, maxAllowedSpanX);
-    final newSpanY = (startSpanY / details.scale).clamp(minAllowedSpanY, maxAllowedSpanY);
+    final newSpanX =
+        (startSpanX / details.scale).clamp(minAllowedSpanX, maxAllowedSpanX);
+    final newSpanY =
+        (startSpanY / details.scale).clamp(minAllowedSpanY, maxAllowedSpanY);
 
     final startRelX =
         ((_startFocalLocal.dx - _leftReservedSize) / plotWidth).clamp(0.0, 1.0);
     final startRelY =
         1.0 - (_startFocalLocal.dy / plotHeight).clamp(0.0, 1.0);
 
-    final relX =
-        ((details.localFocalPoint.dx - _leftReservedSize) / plotWidth).clamp(0.0, 1.0);
+    final relX = ((details.localFocalPoint.dx - _leftReservedSize) / plotWidth)
+        .clamp(0.0, 1.0);
     final relY =
         1.0 - (details.localFocalPoint.dy / plotHeight).clamp(0.0, 1.0);
 
@@ -176,7 +264,7 @@ class _ChartScreenState extends State<ChartScreen> {
       newMinX = newMaxX - newSpanX;
     }
 
-    if (newMinY < 0) {
+    if (!_normalized && newMinY < 0) {
       newMinY = 0;
       newMaxY = newSpanY;
     }
@@ -189,18 +277,29 @@ class _ChartScreenState extends State<ChartScreen> {
     });
   }
 
+  String _formatValue(double value) {
+    if (value == value.roundToDouble()) {
+      return value.toStringAsFixed(0);
+    }
+    return value.toStringAsFixed(1);
+  }
+
+  String _axisLabel(double value) {
+    if (_normalized) return '${value.round()}%';
+    return _formatValue(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ObsidianPalette.of(context);
-    final hasSpots = _waterSpots.isNotEmpty ||
-        _gasSpots.isNotEmpty ||
-        _electricitySpots.isNotEmpty;
+    final hasAnyData = _rawSpots.values.any((spots) => spots.isNotEmpty);
+    final hasVisibleData = _chartMeters.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('График показаний'),
         actions: [
-          if (hasSpots)
+          if (hasVisibleData)
             IconButton(
               onPressed: _resetZoom,
               icon: const Icon(Icons.zoom_out_map),
@@ -209,73 +308,117 @@ class _ChartScreenState extends State<ChartScreen> {
           const ThemeToggle(),
         ],
       ),
-      body: !hasSpots
-          ? Center(
-              child: Text(
-                'Нет данных для построения графика',
-                style: TextStyle(fontSize: 16, color: palette.muted),
-              ),
-            )
-          : Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  _buildLegend(palette),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Двигайте пальцем или используйте щипок для масштаба',
-                    style: TextStyle(fontSize: 12, color: palette.muted),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final plotWidth = (constraints.maxWidth - _leftReservedSize)
-                            .clamp(50.0, double.infinity);
-                        final plotHeight = (constraints.maxHeight - _bottomReservedSize)
-                            .clamp(50.0, double.infinity);
-
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onDoubleTap: _resetZoom,
-                          onScaleStart: _onScaleStart,
-                          onScaleUpdate: (details) =>
-                              _onScaleUpdate(details, plotWidth, plotHeight),
-                          child: _buildChart(palette),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            _buildLegend(palette),
+            const SizedBox(height: 8),
+            _buildNormalizationSwitch(palette),
+            const SizedBox(height: 8),
+            Text(
+              'Двигайте пальцем или используйте щипок для масштаба',
+              style: TextStyle(fontSize: 12, color: palette.muted),
             ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: !hasAnyData
+                  ? Center(
+                      child: Text(
+                        'Нет данных для построения графика',
+                        style: TextStyle(fontSize: 16, color: palette.muted),
+                      ),
+                    )
+                  : !hasVisibleData
+                      ? Center(
+                          child: Text(
+                            'Выберите хотя бы один счётчик',
+                            style:
+                                TextStyle(fontSize: 16, color: palette.muted),
+                          ),
+                        )
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final plotWidth =
+                                (constraints.maxWidth - _leftReservedSize)
+                                    .clamp(50.0, double.infinity);
+                            final plotHeight =
+                                (constraints.maxHeight - _bottomReservedSize)
+                                    .clamp(50.0, double.infinity);
+
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap: _resetZoom,
+                              onScaleStart: _onScaleStart,
+                              onScaleUpdate: (details) => _onScaleUpdate(
+                                details,
+                                plotWidth,
+                                plotHeight,
+                              ),
+                              child: _buildChart(palette),
+                            );
+                          },
+                        ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildLegend(ObsidianPalette palette) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
       children: [
-        _legendItem('Вода', palette.water),
-        _legendItem('Газ', palette.gas),
-        _legendItem('Электричество', palette.electricity),
+        for (final meter in MeterType.values)
+          if (widget.enabledMeters.contains(meter))
+            FilterChip(
+              selected: _visibleMeters.contains(meter),
+              avatar: Icon(
+                meter.icon,
+                size: 16,
+                color: _visibleMeters.contains(meter)
+                    ? meter.color(palette)
+                    : palette.muted,
+              ),
+              label: Text(meter.label),
+              labelStyle: TextStyle(
+                color: _visibleMeters.contains(meter)
+                    ? palette.text
+                    : palette.muted,
+                fontSize: 12,
+              ),
+              selectedColor: meter.color(palette).withValues(alpha: 0.18),
+              backgroundColor: palette.surface,
+              side: BorderSide(
+                color: _visibleMeters.contains(meter)
+                    ? meter.color(palette)
+                    : palette.border,
+              ),
+              showCheckmark: false,
+              onSelected: (selected) => _toggleMeter(meter, selected),
+            ),
       ],
     );
   }
 
-  Widget _legendItem(String label, Color color) {
+  Widget _buildNormalizationSwitch(ObsidianPalette palette) {
     return Row(
       children: [
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
+        Icon(Icons.percent, size: 18, color: palette.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Нормализация (сравнить прирост)',
+            style: TextStyle(color: palette.text, fontSize: 13),
           ),
         ),
-        const SizedBox(width: 6),
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+        Switch(
+          value: _normalized,
+          onChanged: _setNormalized,
+        ),
       ],
     );
   }
@@ -284,6 +427,18 @@ class _ChartScreenState extends State<ChartScreen> {
     final spanX = _maxX - _minX;
     final xInterval = (spanX / 4).ceilToDouble().clamp(1.0, double.infinity);
 
+    final meters = _chartMeters.toList();
+    final lineBarsData = <LineChartBarData>[
+      for (final meter in meters)
+        LineChartBarData(
+          spots: _spotsFor(meter),
+          isCurved: false,
+          color: meter.color(palette),
+          barWidth: 3,
+          dotData: const FlDotData(show: true),
+        ),
+    ];
+
     return LineChart(
       LineChartData(
         minX: _minX,
@@ -291,7 +446,19 @@ class _ChartScreenState extends State<ChartScreen> {
         minY: _minY,
         maxY: _maxY,
         clipData: const FlClipData.all(),
-        lineTouchData: const LineTouchData(enabled: false),
+        lineTouchData: LineTouchData(
+          enabled: true,
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipColor: (spot) => palette.surfaceHover,
+            tooltipBorder: BorderSide(color: palette.border),
+            getTooltipItems: (touchedSpots) {
+              return [
+                for (final touched in touchedSpots)
+                  _tooltipItem(meters, touched, palette),
+              ];
+            },
+          ),
+        ),
         gridData: FlGridData(
           show: true,
           getDrawingHorizontalLine: (value) =>
@@ -304,12 +471,20 @@ class _ChartScreenState extends State<ChartScreen> {
           border: Border.all(color: palette.border),
         ),
         titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: const AxisTitles(
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: _leftReservedSize,
+              getTitlesWidget: (value, meta) {
+                return Text(
+                  _axisLabel(value),
+                  style: TextStyle(fontSize: 10, color: palette.muted),
+                );
+              },
             ),
           ),
           bottomTitles: AxisTitles(
@@ -330,32 +505,28 @@ class _ChartScreenState extends State<ChartScreen> {
             ),
           ),
         ),
-        lineBarsData: [
-          if (_waterSpots.isNotEmpty)
-            LineChartBarData(
-              spots: _waterSpots,
-              isCurved: false,
-              color: palette.water,
-              barWidth: 3,
-              dotData: const FlDotData(show: true),
-            ),
-          if (_gasSpots.isNotEmpty)
-            LineChartBarData(
-              spots: _gasSpots,
-              isCurved: false,
-              color: palette.gas,
-              barWidth: 3,
-              dotData: const FlDotData(show: true),
-            ),
-          if (_electricitySpots.isNotEmpty)
-            LineChartBarData(
-              spots: _electricitySpots,
-              isCurved: false,
-              color: palette.electricity,
-              barWidth: 3,
-              dotData: const FlDotData(show: true),
-            ),
-        ],
+        lineBarsData: lineBarsData,
+      ),
+    );
+  }
+
+  LineTooltipItem _tooltipItem(
+    List<MeterType> meters,
+    LineBarSpot touched,
+    ObsidianPalette palette,
+  ) {
+    final meter = meters[touched.barIndex];
+    final raw = _rawValueFromSpot(meter, touched);
+    final label = _normalized
+        ? '${meter.label}: ${_formatValue(raw)} (${touched.y.round()}%)'
+        : '${meter.label}: ${_formatValue(raw)}';
+
+    return LineTooltipItem(
+      label,
+      TextStyle(
+        color: palette.text,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
       ),
     );
   }

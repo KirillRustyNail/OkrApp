@@ -2,17 +2,20 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../models/meter_reading.dart';
+import '../models/meter_type.dart';
 import '../theme/obsidian_theme.dart';
 import 'chart_screen.dart';
 
 class InputScreen extends StatefulWidget {
   final List<MeterReading> readings;
+  final Set<MeterType> enabledMeters;
   final Function(MeterReading) onAddReading;
   final Function(String jsonContent) onImportJson;
 
   const InputScreen({
     super.key,
     required this.readings,
+    required this.enabledMeters,
     required this.onAddReading,
     required this.onImportJson,
   });
@@ -56,13 +59,24 @@ class _InputScreenState extends State<InputScreen> {
   }
 
   void _saveReading() {
-    final water = _parseOptionalDouble(_waterController.text);
-    final gas = _parseOptionalDouble(_gasController.text);
-    final electricity = _parseOptionalDouble(_electricityController.text);
+    final hasWater = widget.enabledMeters.contains(MeterType.water);
+    final hasGas = widget.enabledMeters.contains(MeterType.gas);
+    final hasElectricity =
+        widget.enabledMeters.contains(MeterType.electricity);
 
-    if ((_waterController.text.trim().isNotEmpty && water == null) ||
-        (_gasController.text.trim().isNotEmpty && gas == null) ||
-        (_electricityController.text.trim().isNotEmpty && electricity == null)) {
+    final water = hasWater ? _parseOptionalDouble(_waterController.text) : null;
+    final gas = hasGas ? _parseOptionalDouble(_gasController.text) : null;
+    final electricity = hasElectricity
+        ? _parseOptionalDouble(_electricityController.text)
+        : null;
+
+    if ((hasWater &&
+            _waterController.text.trim().isNotEmpty &&
+            water == null) ||
+        (hasGas && _gasController.text.trim().isNotEmpty && gas == null) ||
+        (hasElectricity &&
+            _electricityController.text.trim().isNotEmpty &&
+            electricity == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Введите корректные числовые значения')),
       );
@@ -107,7 +121,10 @@ class _InputScreenState extends State<InputScreen> {
   void _openChart() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => ChartScreen(readings: widget.readings),
+        builder: (context) => ChartScreen(
+          readings: widget.readings,
+          enabledMeters: widget.enabledMeters,
+        ),
       ),
     );
   }
@@ -143,45 +160,54 @@ class _InputScreenState extends State<InputScreen> {
           const SizedBox(height: 16),
 
           // Вода
-          TextField(
-            controller: _waterController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Вода (необязательно)',
-              prefixIcon: Icon(Icons.water_drop, color: palette.water),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+          if (widget.enabledMeters.contains(MeterType.water)) ...[
+            TextField(
+              controller: _waterController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Вода (необязательно)',
+                prefixIcon: Icon(Icons.water_drop, color: palette.water),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 16),
+          ],
 
           // Газ
-          TextField(
-            controller: _gasController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Газ (необязательно)',
-              prefixIcon: Icon(Icons.local_fire_department, color: palette.gas),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+          if (widget.enabledMeters.contains(MeterType.gas)) ...[
+            TextField(
+              controller: _gasController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Газ (необязательно)',
+                prefixIcon:
+                    Icon(Icons.local_fire_department, color: palette.gas),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 16),
+          ],
 
           // Электричество
-          TextField(
-            controller: _electricityController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Электричество (необязательно)',
-              prefixIcon: Icon(Icons.bolt, color: palette.electricity),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+          if (widget.enabledMeters.contains(MeterType.electricity))
+            TextField(
+              controller: _electricityController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Электричество (необязательно)',
+                prefixIcon: Icon(Icons.bolt, color: palette.electricity),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 24),
 
           // Кнопка сохранения
